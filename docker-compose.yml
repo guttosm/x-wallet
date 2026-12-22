@@ -324,7 +324,7 @@ services:
   # (admin / admin). Tokens name http://localhost:8180/realms/wallet as their issuer, whether they
   # are asked for from the host or from a container (docs/identity.md).
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.2
+    image: quay.io/keycloak/keycloak:26.8.4-1
     container_name: x-wallet-keycloak
     restart: unless-stopped
     command: ["start-dev", "--import-realm"]
