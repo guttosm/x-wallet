@@ -1,0 +1,17 @@
+{
+  "event_id": "0194f3b0-3c4d-7e5f-a061-000000000008",
+  "type": "WalletCreated",
+  "version": 1,
+  "aggregate_id": "0194f3b0-1a2b-7c3d-8e4f-5a6b7c8d9e01",
+  "correlation_id": "req-onb-1",
+  "causation_id": "0194f3b0-3c4d-7e5f-a061-000000000000",
+  "saga_id": "0194f3b0-1a2b-7c3d-8e4f-5a6b7c8d9e01",
+  "occurred_at": "2026-12-04T15:20:31.615318Z",
+  "payload": {
+    "onboarding_id": "0194f3b0-1a2b-7c3d-8e4f-5a6b7c8d9e01",
+    "wallet_id": "0194f3b0-2b3c-7d4e-9f50-6b7c8d9e0f12",
+    "account_id": "wal-0194f3b0-2b3c-7d4e-9f50-6b7c8d9e0f12",
+    "user_id": "7d3c1f9a-2b4e-4c6d-9e8f-0a1b2c3d4e5f",
+    "currency": "BRL"
+  }
+}

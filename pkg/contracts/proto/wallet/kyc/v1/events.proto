@@ -1,0 +1,20 @@
+syntax = "proto3";
+
+package wallet.kyc.v1;
+
+// The answers of the kyc-service to VerifyCustomer (wallet.onboarding.v1), published on
+// wallet.kyc.events with the onboarding as aggregate.
+
+// CustomerVerified says the documents of the customer passed the check.
+message CustomerVerified {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+}
+
+// CustomerRejected says the customer did not pass the check. The onboarding is rejected.
+message CustomerRejected {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // Why, in words an operator can read, e.g. "invalid CPF".
+  string reason = 2;
+}

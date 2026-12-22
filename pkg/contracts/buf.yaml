@@ -1,0 +1,10 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    - STANDARD
+breaking:
+  use:
+    # Events travel as proto3 JSON, so a field rename is as breaking as a type change
+    - WIRE_JSON

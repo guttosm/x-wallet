@@ -1,0 +1,92 @@
+syntax = "proto3";
+
+package wallet.onboarding.v1;
+
+// The onboarding saga is orchestrated (ADR-0011): the onboarding-service sends one command to
+// each step in turn, waits for the event that says how it went, and undoes the earlier steps in
+// reverse order when a later one fails. Every message of an onboarding uses the onboarding as its
+// aggregate, so its aggregate_id and saga_id are the onboarding_id and they stay in order.
+//
+// The commands are published on wallet.onboarding.events; each step service handles its own
+// commands there and ignores the rest.
+
+// VerifyCustomer asks the kyc-service to check the documents of a customer.
+// Answered by CustomerVerified or CustomerRejected (wallet.kyc.v1).
+message VerifyCustomer {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // Full name of the customer.
+  string name = 2;
+  // CPF of the customer, digits only.
+  string cpf = 3;
+}
+
+// ProvisionIdentity asks the identity-service to create the login of the customer.
+// Answered by IdentityProvisioned or IdentityProvisionFailed (wallet.identity.v1).
+message ProvisionIdentity {
+  // Identifier of the onboarding. The identity is found again by it, so a resent command creates nothing twice.
+  string onboarding_id = 1;
+  // Full name of the customer.
+  string name = 2;
+  // E-mail of the customer, its username.
+  string email = 3;
+}
+
+// DeprovisionIdentity asks the identity-service to undo ProvisionIdentity: the compensation of the
+// identity step when a later step failed. Answered by IdentityDeprovisioned.
+message DeprovisionIdentity {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // The user the identity step created, empty if it never answered.
+  string user_id = 2;
+  // Why the onboarding is being undone.
+  string reason = 3;
+}
+
+// CreateWallet asks the wallet-service to open the wallet of the customer.
+// Answered by WalletCreated or WalletCreationFailed (wallet.wallet.v1).
+message CreateWallet {
+  // Identifier of the onboarding. A resent command opens nothing twice.
+  string onboarding_id = 1;
+  // The user the identity step created, the owner of the wallet.
+  string user_id = 2;
+  // Full name of the customer.
+  string name = 3;
+  // Currency of the account of the wallet, an ISO 4217 code.
+  string currency = 4;
+}
+
+// OnboardingCompleted is published when every step succeeded. It is the command of the last
+// step, NOTIFY: the notification-service welcomes the customer, and nothing waits for an answer.
+message OnboardingCompleted {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // Full name of the customer.
+  string name = 2;
+  // E-mail of the customer.
+  string email = 3;
+  // The login of the customer.
+  string user_id = 4;
+  // The wallet of the customer.
+  string wallet_id = 5;
+  // The ledger account of the wallet, the one transfers move money from and to.
+  string account_id = 6;
+}
+
+// OnboardingRejected is published when the customer did not pass the KYC check. Nothing had to be undone.
+message OnboardingRejected {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // Why, e.g. "CPF on the deny list".
+  string reason = 2;
+}
+
+// OnboardingFailed is published when a step failed and every earlier step was undone.
+message OnboardingFailed {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // The step that failed, e.g. WALLET.
+  string failed_step = 2;
+  // Why it failed.
+  string reason = 3;
+}

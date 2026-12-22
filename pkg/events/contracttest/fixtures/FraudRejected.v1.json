@@ -1,0 +1,14 @@
+{
+  "event_id": "0194f3a2-7c3b-7b21-8d5f-2c3e4a5b6c02",
+  "type": "FraudRejected",
+  "version": 1,
+  "aggregate_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "correlation_id": "req-123",
+  "causation_id": "0194f3a2-7c1e-7d4b-9a57-3f2b8c6d1e90",
+  "saga_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "occurred_at": "2026-12-03T14:07:31.615318Z",
+  "payload": {
+    "transfer_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+    "reason": "daily limit exceeded"
+  }
+}

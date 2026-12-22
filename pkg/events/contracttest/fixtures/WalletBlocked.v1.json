@@ -1,0 +1,14 @@
+{
+  "event_id": "0194f3b0-3c4d-7e5f-a061-000000000015",
+  "type": "WalletBlocked",
+  "version": 1,
+  "aggregate_id": "0194f3b0-2b3c-7d4e-9f50-6b7c8d9e0f12",
+  "correlation_id": "req-onb-1",
+  "saga_id": "0194f3b0-2b3c-7d4e-9f50-6b7c8d9e0f12",
+  "occurred_at": "2026-12-04T15:20:31.615318Z",
+  "payload": {
+    "wallet_id": "0194f3b0-2b3c-7d4e-9f50-6b7c8d9e0f12",
+    "account_id": "wal-0194f3b0-2b3c-7d4e-9f50-6b7c8d9e0f12",
+    "reason": "suspected fraud"
+  }
+}

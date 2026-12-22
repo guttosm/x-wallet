@@ -1,0 +1,14 @@
+go 1.27.3
+
+use (
+	./pkg
+	./services/fraud-service
+	./services/identity-service
+	./services/kyc-service
+	./services/ledger-service
+	./services/notification-service
+	./services/onboarding-service
+	./services/transfer-service
+	./services/wallet-service
+	./tests
+)

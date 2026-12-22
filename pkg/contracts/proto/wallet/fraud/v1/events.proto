@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package wallet.fraud.v1;
+
+// FraudApproved is published by the fraud-service when a transfer passes every rule.
+// The ledger reacts by debiting the source account.
+//
+// Like every event of the transfer saga it uses the transfer as its aggregate, so its
+// aggregate_id and saga_id are the transfer_id.
+message FraudApproved {
+  // Identifier of the transfer that was approved.
+  string transfer_id = 1;
+}
+
+// FraudRejected is published by the fraud-service when a transfer breaks a rule.
+// The transfer is rejected, and no money moves.
+message FraudRejected {
+  // Identifier of the transfer that was rejected.
+  string transfer_id = 1;
+  // Why it was rejected, in words an operator can read, e.g. "daily limit exceeded".
+  string reason = 2;
+}

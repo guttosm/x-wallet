@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package wallet.transfer.v1;
+
+// TransferRequested is published by the transfer-service when a transfer is accepted.
+// It is the first event of the transfer saga.
+message TransferRequested {
+  // Identifier of the transfer. Every event of the saga carries it as saga_id.
+  string transfer_id = 1;
+  // Account the money leaves.
+  string source_account_id = 2;
+  // Account the money goes to.
+  string destination_account_id = 3;
+  // Amount in minor units (cents). Always positive.
+  int64 amount = 4;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 5;
+}
+
+// TransferCompleted is published by the transfer-service when a transfer reaches COMPLETED: the
+// money is in the destination account. The notification-service tells both customers.
+message TransferCompleted {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account the money left.
+  string source_account_id = 2;
+  // Account the money reached.
+  string destination_account_id = 3;
+  // Amount in minor units (cents).
+  int64 amount = 4;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 5;
+}
+
+// TransferReversed is published by the transfer-service when a transfer reaches REVERSED: the
+// destination could not be credited and the source has its money back. The notification-service
+// tells the customer who sent it.
+message TransferReversed {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account the money left and came back to.
+  string source_account_id = 2;
+  // Account that could not receive it.
+  string destination_account_id = 3;
+  // Amount in minor units (cents).
+  int64 amount = 4;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 5;
+  // Why the credit failed, e.g. "destination account is blocked".
+  string reason = 6;
+}

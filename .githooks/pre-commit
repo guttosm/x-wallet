@@ -1,0 +1,32 @@
+#!/bin/sh
+# Lints (golangci-lint, which also checks gofumpt formatting) every Go module that has staged changes.
+# Enable once per clone with: make hooks
+set -e
+
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+
+modules=$(git diff --cached --name-only --diff-filter=ACMR -- '*.go' |
+	sed -nE 's#^(pkg|services/[^/]+)/.*#\1#p' | sort -u)
+
+[ -z "$modules" ] && exit 0
+
+# Keep in sync with the version in .github/workflows/ci.yml
+image=golangci/golangci-lint:v2.15.0
+
+for module in $modules; do
+	echo "→ lint $module"
+	if command -v golangci-lint > /dev/null 2>&1; then
+		(cd "$module" && golangci-lint run)
+	elif command -v docker > /dev/null 2>&1; then
+		# No local install: slower, but needs nothing besides Docker
+		MSYS_NO_PATHCONV=1 docker run --rm \
+			-v "$root:/app" \
+			-v x-wallet-lint-cache:/root/.cache \
+			-v x-wallet-lint-gomod:/go/pkg/mod \
+			-w "/app/$module" "$image" golangci-lint run
+	else
+		echo "pre-commit: install golangci-lint v2 or Docker to lint before committing" >&2
+		exit 1
+	fi
+done

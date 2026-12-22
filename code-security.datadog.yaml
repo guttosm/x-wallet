@@ -1,0 +1,5 @@
+schema-version: v1.0
+sast:
+  use-rulesets:
+    - go-best-practices
+    - go-security

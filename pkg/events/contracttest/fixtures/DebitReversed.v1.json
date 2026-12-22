@@ -1,0 +1,16 @@
+{
+  "event_id": "0194f3a2-7c40-7076-9204-7b8d9fa0b107",
+  "type": "DebitReversed",
+  "version": 1,
+  "aggregate_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "correlation_id": "req-123",
+  "causation_id": "0194f3a2-7c3f-7f65-8193-6a7c8e9fa006",
+  "saga_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "occurred_at": "2026-12-03T14:07:31.861377Z",
+  "payload": {
+    "transfer_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+    "account_id": "acc-001",
+    "amount": "1500",
+    "currency": "BRL"
+  }
+}

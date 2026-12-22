@@ -1,0 +1,14 @@
+{
+  "event_id": "0194f3b0-3c4d-7e5f-a061-000000000009",
+  "type": "WalletCreationFailed",
+  "version": 1,
+  "aggregate_id": "0194f3b0-1a2b-7c3d-8e4f-5a6b7c8d9e01",
+  "correlation_id": "req-onb-1",
+  "causation_id": "0194f3b0-3c4d-7e5f-a061-000000000000",
+  "saga_id": "0194f3b0-1a2b-7c3d-8e4f-5a6b7c8d9e01",
+  "occurred_at": "2026-12-04T15:20:31.615318Z",
+  "payload": {
+    "onboarding_id": "0194f3b0-1a2b-7c3d-8e4f-5a6b7c8d9e01",
+    "reason": "wallet creation failed on purpose"
+  }
+}

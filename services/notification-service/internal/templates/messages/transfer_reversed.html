@@ -1,0 +1,6 @@
+{{define "subject"}}Transferência de {{.Amount}} estornada{{end}}
+{{define "body"}}
+  <p>Olá, {{.Name}}!</p>
+  <p>Sua transferência de <strong>{{.Amount}}</strong> para a conta <strong>{{.Counterparty}}</strong> não pôde ser concluída e o valor voltou para a sua conta.</p>
+  <p>Motivo: {{.Reason}}.</p>
+{{end}}

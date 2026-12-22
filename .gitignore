@@ -1,0 +1,40 @@
+# ─── Go build artifacts ─────────────────────────────
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+*.log
+
+# Binaries
+bin/
+
+# Coverage & test output
+*.cover
+
+# Vendor folder (if not committed)
+vendor/
+
+# ─── Environment configs ────────────────────────────
+.env
+.env.*
+!.env.example
+.envrc
+*.local
+*.bak
+
+# ─── IDEs / Editors ─────────────────────────────────
+# GoLand / IntelliJ
+.idea/
+# VSCode
+.vscode/
+# Others
+*.swp
+*.swo
+*.tmp
+
+# ─── OS Files ───────────────────────────────────────
+.DS_Store
+Thumbs.db

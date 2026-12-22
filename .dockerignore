@@ -1,0 +1,48 @@
+# ─── VCS ───────────────────────────────
+.git
+.gitignore
+.github/
+
+# ─── Logs and build output ─────────────
+*.log
+*.out
+*.test
+*.exe
+
+# ─── Binaries ──────────────────────────
+bin/
+
+# ─── Go stuff ──────────────────────────
+vendor/
+# Each service builds against pkg/ through its replace directive, not the workspace
+go.work
+go.work.sum
+
+# ─── Env and config ────────────────────
+**/.env
+**/.env.*
+.envrc
+*.bak
+*.local
+
+# ─── Docker-related ────────────────────
+Dockerfile
+docker-compose*.yml
+deploy/
+
+# ─── Docs ──────────────────────────────
+docs/
+tests/
+scripts/
+*.md
+
+# ─── IDEs / Editors ────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*.tmp
+
+# ─── OS trash ──────────────────────────
+.DS_Store
+Thumbs.db

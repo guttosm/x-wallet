@@ -1,0 +1,12 @@
+version: v2
+clean: true
+managed:
+  enabled: true
+  override:
+    - file_option: go_package_prefix
+      value: github.com/guttosm/x-wallet/pkg/contracts/gen
+plugins:
+  # Keep in sync with google.golang.org/protobuf in pkg/go.mod
+  - remote: buf.build/protocolbuffers/go:v1.36.12
+    out: gen
+    opt: paths=source_relative

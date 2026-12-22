@@ -1,0 +1,17 @@
+{
+  "event_id": "0194f3b0-3c4d-7e5f-a061-000000000017",
+  "type": "TransferCompleted",
+  "version": 1,
+  "aggregate_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "correlation_id": "req-onb-1",
+  "causation_id": "0194f3b0-3c4d-7e5f-a061-000000000000",
+  "saga_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "occurred_at": "2026-12-04T15:20:31.615318Z",
+  "payload": {
+    "transfer_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+    "source_account_id": "acc-001",
+    "destination_account_id": "acc-002",
+    "amount": "1500",
+    "currency": "BRL"
+  }
+}

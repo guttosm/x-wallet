@@ -1,0 +1,140 @@
+# Datadog for the local stack. An overlay of docker-compose.yml, started by make up-datadog:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.datadog.yml up --build -d
+#
+# The services stay vendor neutral: they export OpenTelemetry (OTLP) to the Datadog Agent, which
+# forwards traces, metrics and the container logs to Datadog. Needs DD_API_KEY in the environment,
+# and DD_SITE when the account is not on datadoghq.com. What is sent is in docs/observability.md.
+
+x-otel: &otel
+  # The Agent receives OTLP/gRPC; http:// makes the exporter use a plain connection
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://datadog-agent:4317
+  # deployment.environment.name is the current convention; deployment.environment the one older Agents map to env
+  OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=${DD_ENV:-local},deployment.environment=${DD_ENV:-local},service.version=${DD_VERSION:-dev}
+  # Metrics every 10 s, so the dashboards move while a demo runs
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+
+# The unified service tags every Go service shares; each adds its own service name and log source
+x-dd-tags: &dd-tags
+  com.datadoghq.tags.env: ${DD_ENV:-local}
+  com.datadoghq.tags.version: ${DD_VERSION:-dev}
+
+services:
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7.85.5
+    container_name: x-wallet-datadog-agent
+    restart: unless-stopped
+    # The Agent reads the processes from the /proc of the host (mounted below); in its own PID
+    # namespace it cannot find itself there, and the OTLP pipeline fails to start
+    pid: host
+    depends_on:
+      # postgres is healthy once it has made the datadog login (deploy/postgres/databases.sql)
+      postgres:
+        condition: service_healthy
+    environment:
+      DD_API_KEY: ${DD_API_KEY:?Set DD_API_KEY to run the Datadog Agent}
+      DD_SITE: ${DD_SITE:-datadoghq.com}
+      DD_ENV: ${DD_ENV:-local}
+      # A container cannot read the name of the host on Docker Desktop
+      DD_HOSTNAME: ${DD_HOSTNAME:-x-wallet-local}
+      DD_TAGS: project:x-wallet
+      # OTLP in: traces go to APM, metrics to Datadog metrics
+      DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_GRPC_ENDPOINT: 0.0.0.0:4317
+      DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT: 0.0.0.0:4318
+      # Histograms such as saga.duration and http.server.request.duration become distributions,
+      # so the dashboards can ask for any percentile
+      DD_OTLP_CONFIG_METRICS_HISTOGRAMS_MODE: distributions
+      DD_OTLP_CONFIG_METRICS_HISTOGRAMS_SEND_AGGREGATION_METRICS: "true"
+      # The logs come from the containers, not from OTLP: the services write JSON to stdout
+      DD_OTLP_CONFIG_LOGS_ENABLED: "false"
+      DD_APM_ENABLED: "true"
+      DD_LOGS_ENABLED: "true"
+      DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL: "true"
+      DD_CONTAINER_EXCLUDE_LOGS: "name:x-wallet-datadog-agent name:x-wallet-kafka-ui name:x-wallet-mongodb name:x-wallet-fluentd"
+      DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED: "true"
+    volumes:
+      # Containers: discovery, logs and CPU and memory per container
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+    healthcheck:
+      test: ["CMD", "agent", "health"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  postgres:
+    labels:
+      com.datadoghq.ad.checks: '{"postgres": {"instances": [{"host": "%%host%%", "port": 5432, "username": "datadog", "password": "datadog", "dbname": "postgres", "tags": ["project:x-wallet"]}]}}'
+      com.datadoghq.ad.logs: '[{"source": "postgresql", "service": "postgres"}]'
+
+  kafka:
+    labels:
+      # Consumer lag per group and partition, read from the broker: no JMX needed
+      com.datadoghq.ad.checks: '{"kafka_consumer": {"init_config": {}, "instances": [{"kafka_connect_str": "kafka:9092", "monitor_unlisted_consumer_groups": true, "tags": ["project:x-wallet"]}]}}'
+      com.datadoghq.ad.logs: '[{"source": "kafka", "service": "kafka"}]'
+
+  onboarding-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: onboarding-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "onboarding-service"}]'
+
+  transfer-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: transfer-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "transfer-service"}]'
+
+  fraud-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: fraud-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "fraud-service"}]'
+
+  ledger-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: ledger-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "ledger-service"}]'
+
+  kyc-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: kyc-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "kyc-service"}]'
+
+  identity-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: identity-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "identity-service"}]'
+
+  wallet-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: wallet-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "wallet-service"}]'
+
+  notification-service:
+    environment:
+      <<: *otel
+    labels:
+      <<: *dd-tags
+      com.datadoghq.tags.service: notification-service
+      com.datadoghq.ad.logs: '[{"source": "go", "service": "notification-service"}]'

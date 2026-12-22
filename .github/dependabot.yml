@@ -1,0 +1,50 @@
+# Keeps the dependencies up to date: a pull request when a new version is published.
+version: 2
+updates:
+  # The pinned digests of the images in the Dockerfiles: the services, and Fluentd
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /deploy/fluentd
+    schedule:
+      interval: weekly
+
+  # The images of docker-compose.yml and docker-compose.datadog.yml
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      # Stays on 8.0: fluent-plugin-mongo needs an old driver, which does not support newer servers
+      - dependency-name: mongo
+        versions: [">= 8.1"]
+      # A new major cannot open the data volume of the old one: it needs a dump and a restore
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
+      # Built from this repository, not published
+      - dependency-name: "x-wallet/*"
+
+  # The Go modules of the workspace (go.work): the shared module, every service and the suites
+  - package-ecosystem: gomod
+    directories:
+      - /pkg
+      - /services/fraud-service
+      - /services/identity-service
+      - /services/kyc-service
+      - /services/ledger-service
+      - /services/notification-service
+      - /services/onboarding-service
+      - /services/transfer-service
+      - /services/wallet-service
+      - /tests
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns: ["*"]
+
+  # The actions the workflows use
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

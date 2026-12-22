@@ -1,0 +1,16 @@
+{
+  "event_id": "0194f3a2-7c3e-7e54-9082-5f6b7d8e9f05",
+  "type": "AccountCredited",
+  "version": 1,
+  "aggregate_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "correlation_id": "req-123",
+  "causation_id": "0194f3a2-7c3c-7c32-9e60-3d4f5b6c7d03",
+  "saga_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+  "occurred_at": "2026-12-03T14:07:31.790455Z",
+  "payload": {
+    "transfer_id": "0194f3a2-7c1d-7e55-8b21-4a6f9d0c3e17",
+    "account_id": "acc-002",
+    "amount": "1500",
+    "currency": "BRL"
+  }
+}

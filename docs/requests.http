@@ -1,0 +1,130 @@
+# The whole flow of the wallet through the gateway: sign up, log in, send money, follow
+# it, read the books, and the admin routes. For VS Code REST Client (humao.rest-client) or httpyac;
+# run the requests from top to bottom, each one uses the answers of the ones before it. The
+# @sleep lines give a saga time to end under httpyac; in REST Client, send again until it is final.
+#
+# The stack: make up && make seed. E-mails: http://localhost:8025
+
+@gateway = http://localhost:8000
+@keycloak = http://localhost:8180/realms/wallet/protocol/openid-connect/token
+
+### 1. Sign up. No token: it is how a customer gets one. 52998224725 passes the KYC
+# @name signup
+POST {{gateway}}/onboardings
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "name": "Maria Silva",
+  "email": "maria.{{$randomInt 1000 9999}}@example.com",
+  "cpf": "52998224725"
+}
+
+### 2. Follow the onboarding until it is COMPLETED, with wallet_id and account_id
+# @sleep 4000
+# @name onboarding
+GET {{gateway}}/onboardings/{{signup.response.body.onboarding_id}}
+
+### 3. Log in as alice, who owns acc-001
+# @name alice
+POST {{keycloak}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=wallet-app&username=alice&password=password
+
+### 4. Send R$ 15,00 from alice to the new account
+# @name transfer
+POST {{gateway}}/transfers
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "from": "acc-001",
+  "to": "{{onboarding.response.body.account_id}}",
+  "amount": 1500,
+  "currency": "BRL"
+}
+
+### 5. Follow the transfer: REQUESTED, FRAUD_APPROVED, DEBITED, COMPLETED, with its timeline
+# @sleep 3000
+GET {{gateway}}/transfers/{{transfer.response.body.transfer_id}}
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### 5b. Or follow it live, as Server-Sent Events, until it is final
+GET {{gateway}}/transfers/{{transfer.response.body.transfer_id}}/events
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### 6. Alice's balance and statement
+GET {{gateway}}/accounts/acc-001/balance
+Authorization: Bearer {{alice.response.body.access_token}}
+
+###
+GET {{gateway}}/accounts/acc-001/statement
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### 7. Another customer's account is not hers: 404, as if it did not exist
+GET {{gateway}}/accounts/acc-002/balance
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### 8. No token: 401 at the gateway
+GET {{gateway}}/accounts/acc-001/balance
+
+### 9. A transfer that is reversed: acc-blocked refuses the credit
+# @name reversed
+POST {{gateway}}/transfers
+Authorization: Bearer {{alice.response.body.access_token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "from": "acc-001",
+  "to": "acc-blocked",
+  "amount": 700,
+  "currency": "BRL"
+}
+
+###
+# @sleep 3000
+GET {{gateway}}/transfers/{{reversed.response.body.transfer_id}}
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### 10. An operator token: client credentials of wallet-ops, role admin
+# @name ops
+POST {{keycloak}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=wallet-ops&client_secret=wallet-ops-secret
+
+### 11. The new wallet, as an operator sees it
+GET {{gateway}}/admin/wallets/{{onboarding.response.body.wallet_id}}
+Authorization: Bearer {{ops.response.body.access_token}}
+
+### 12. Block it: transfers to it are reversed from now on
+POST {{gateway}}/admin/wallets/{{onboarding.response.body.wallet_id}}/block
+Authorization: Bearer {{ops.response.body.access_token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{ "reason": "review" }
+
+### 13. And unblock it
+POST {{gateway}}/admin/wallets/{{onboarding.response.body.wallet_id}}/unblock
+Authorization: Bearer {{ops.response.body.access_token}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+### 14. An admin route with a customer token: 403
+GET {{gateway}}/admin/wallets/{{onboarding.response.body.wallet_id}}
+Authorization: Bearer {{alice.response.body.access_token}}
+
+### 15. A sign-up the KYC refuses: the CPF is on the deny list. Ends REJECTED
+POST {{gateway}}/onboardings
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "name": "Denied Customer",
+  "email": "denied.{{$randomInt 1000 9999}}@example.com",
+  "cpf": "98765432100"
+}

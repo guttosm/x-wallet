@@ -1,0 +1,70 @@
+syntax = "proto3";
+
+package wallet.ledger.v1;
+
+// Events of the ledger-service for the transfer saga. They use the transfer as their aggregate,
+// so their aggregate_id and saga_id are the transfer_id. Amounts are in minor units (cents) and
+// are always positive.
+
+// AccountDebited is published when the ledger took the money out of the source account.
+// The ledger reacts to it by crediting the destination account.
+message AccountDebited {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account that was debited.
+  string account_id = 2;
+  // Amount in minor units (cents).
+  int64 amount = 3;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 4;
+}
+
+// InsufficientFunds is published when the source account cannot cover the transfer.
+// Nothing was debited, and the transfer is rejected.
+message InsufficientFunds {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account that could not cover the amount.
+  string account_id = 2;
+  // Amount that was requested, in minor units (cents).
+  int64 amount = 3;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 4;
+}
+
+// AccountCredited is published when the ledger put the money in the destination account.
+// It is the last event of a transfer that went well.
+message AccountCredited {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account that was credited.
+  string account_id = 2;
+  // Amount in minor units (cents).
+  int64 amount = 3;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 4;
+}
+
+// CreditFailed is published when the destination account cannot receive the money, for example
+// because it is blocked. The debit already happened, so the ledger reverses it.
+message CreditFailed {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account that could not be credited.
+  string account_id = 2;
+  // Why the credit failed, in words an operator can read, e.g. "destination account is blocked".
+  string reason = 3;
+}
+
+// DebitReversed is published when the ledger gave the money back to the source account,
+// after a credit that failed. It is the last event of a transfer that was reversed.
+message DebitReversed {
+  // Identifier of the transfer.
+  string transfer_id = 1;
+  // Account that got its money back.
+  string account_id = 2;
+  // Amount in minor units (cents).
+  int64 amount = 3;
+  // ISO 4217 currency code, e.g. BRL.
+  string currency = 4;
+}

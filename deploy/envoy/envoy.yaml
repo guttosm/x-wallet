@@ -1,0 +1,151 @@
+# The gateway of the stack (docs/gateway.md): one entrance, http://localhost:8000, that
+# routes to the services and checks the tokens of the realm at the edge. The services still check
+# the token and its roles themselves: the gateway refuses early, it does not replace them.
+admin:
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 9901 }
+
+static_resources:
+  listeners:
+    - name: public
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8000 }
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: public
+                generate_request_id: true
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                      log_format:
+                        json_format:
+                          time: "%START_TIME%"
+                          method: "%REQ(:METHOD)%"
+                          path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+                          status: "%RESPONSE_CODE%"
+                          flags: "%RESPONSE_FLAGS%"
+                          details: "%RESPONSE_CODE_DETAILS%"
+                          upstream: "%UPSTREAM_CLUSTER%"
+                          duration_ms: "%DURATION%"
+                          request_id: "%REQ(X-REQUEST-ID)%"
+                          traceparent: "%REQ(TRACEPARENT)%"
+                route_config:
+                  name: services
+                  virtual_hosts:
+                    - name: wallet
+                      domains: ["*"]
+                      routes:
+                        # A stream lasts until the transfer ends, longer than the default 15s
+                        - match: { safe_regex: { regex: "^/transfers/[^/]+/events$" } }
+                          route: { cluster: transfer-service, timeout: 0s, idle_timeout: 60s }
+                        - match: { prefix: "/transfers" }
+                          route: { cluster: transfer-service }
+                        - match: { prefix: "/accounts/" }
+                          route: { cluster: ledger-service }
+                        - match: { prefix: "/onboardings" }
+                          route: { cluster: onboarding-service }
+                        - match: { prefix: "/admin/onboardings/" }
+                          route: { cluster: onboarding-service }
+                        - match: { prefix: "/admin/wallets/" }
+                          route: { cluster: wallet-service }
+                        - match: { path: "/healthz" }
+                          direct_response: { status: 200, body: { inline_string: "ok" } }
+                http_filters:
+                  - name: envoy.filters.http.jwt_authn
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+                      providers:
+                        keycloak:
+                          # The issuer the tokens name wherever they were asked for (docs/identity.md)
+                          issuer: http://localhost:8180/realms/wallet
+                          # The services check the token again, so it is passed on
+                          forward: true
+                          # The verified claims, for the rate limit per user: a header could be forged
+                          payload_in_metadata: jwt_payload
+                          remote_jwks:
+                            http_uri:
+                              uri: http://keycloak:8080/realms/wallet/protocol/openid-connect/certs
+                              cluster: keycloak
+                              timeout: 5s
+                            cache_duration: 300s
+                            # Fetched at start and again on failure, so Keycloak may start later
+                            async_fetch: { fast_listener: true, failed_refetch_duration: 5s }
+                            retry_policy: { num_retries: 3 }
+                      rules:
+                        # Signing up needs no token: it is how a customer gets one
+                        - match: { prefix: "/onboardings" }
+                        - match: { path: "/healthz" }
+                        # Everything else needs a valid token of the realm
+                        - match: { prefix: "/" }
+                          requires: { provider_name: keycloak }
+                  # A token bucket per user (the verified sub) and per client address
+                  - name: envoy.filters.http.local_ratelimit
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                      stat_prefix: gateway_rate_limit
+                      # A request that matches no descriptor below takes from this bucket
+                      token_bucket: { max_tokens: 1000, tokens_per_fill: 1000, fill_interval: 1s }
+                      filter_enabled:
+                        runtime_key: rate_limit_enabled
+                        default_value: { numerator: 100, denominator: HUNDRED }
+                      filter_enforced:
+                        runtime_key: rate_limit_enforced
+                        default_value: { numerator: 100, denominator: HUNDRED }
+                      enable_x_ratelimit_headers: DRAFT_VERSION_03
+                      # An entry with no value is a bucket per value seen, up to this many
+                      max_dynamic_descriptors: 10000
+                      descriptors:
+                        - entries: [{ key: user }]
+                          token_bucket: { max_tokens: 20, tokens_per_fill: 10, fill_interval: 1s }
+                        - entries: [{ key: remote_address }]
+                          token_bucket: { max_tokens: 100, tokens_per_fill: 50, fill_interval: 1s }
+                      rate_limits:
+                        - actions:
+                            - metadata:
+                                descriptor_key: user
+                                source: DYNAMIC
+                                skip_if_absent: true
+                                metadata_key:
+                                  key: envoy.filters.http.jwt_authn
+                                  path: [{ key: jwt_payload }, { key: sub }]
+                        - actions:
+                            - remote_address: {}
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+
+  clusters:
+    - name: transfer-service
+      type: STRICT_DNS
+      connect_timeout: 2s
+      load_assignment:
+        cluster_name: transfer-service
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: transfer-service, port_value: 8080 } } } }] }]
+    - name: ledger-service
+      type: STRICT_DNS
+      connect_timeout: 2s
+      load_assignment:
+        cluster_name: ledger-service
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: ledger-service, port_value: 8080 } } } }] }]
+    - name: onboarding-service
+      type: STRICT_DNS
+      connect_timeout: 2s
+      load_assignment:
+        cluster_name: onboarding-service
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: onboarding-service, port_value: 8080 } } } }] }]
+    - name: wallet-service
+      type: STRICT_DNS
+      connect_timeout: 2s
+      load_assignment:
+        cluster_name: wallet-service
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: wallet-service, port_value: 8080 } } } }] }]
+    - name: keycloak
+      type: STRICT_DNS
+      connect_timeout: 2s
+      load_assignment:
+        cluster_name: keycloak
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: keycloak, port_value: 8080 } } } }] }]

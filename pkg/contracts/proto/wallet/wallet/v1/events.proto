@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package wallet.wallet.v1;
+
+// The events of the wallet-service, published on wallet.wallet.events. The answers to
+// CreateWallet (wallet.onboarding.v1) use the onboarding as aggregate; WalletBlocked and
+// WalletUnblocked use the wallet. The ledger opens, blocks and unblocks the account of a wallet
+// from them, and the identity-service records the wallet on the user.
+
+// WalletCreated says the wallet of a customer is open.
+message WalletCreated {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // The wallet.
+  string wallet_id = 2;
+  // The ledger account of the wallet.
+  string account_id = 3;
+  // The owner, the user of the identity provider.
+  string user_id = 4;
+  // Currency of the account, an ISO 4217 code.
+  string currency = 5;
+}
+
+// WalletCreationFailed says the wallet could not be opened. The onboarding is undone.
+message WalletCreationFailed {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // Why.
+  string reason = 2;
+}
+
+// WalletBlocked says an administrator blocked a wallet: its account receives no money until it
+// is unblocked, so a transfer to it is reversed.
+message WalletBlocked {
+  // The wallet.
+  string wallet_id = 1;
+  // The ledger account of the wallet.
+  string account_id = 2;
+  // Why, as the administrator wrote it.
+  string reason = 3;
+}
+
+// WalletUnblocked says an administrator unblocked a wallet.
+message WalletUnblocked {
+  // The wallet.
+  string wallet_id = 1;
+  // The ledger account of the wallet.
+  string account_id = 2;
+}

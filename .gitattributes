@@ -1,0 +1,3 @@
+# Keep LF everywhere so files mounted into Linux containers behave the same on Windows checkouts
+* text=auto eol=lf
+*.gif binary

@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package wallet.identity.v1;
+
+// The answers of the identity-service to ProvisionIdentity and DeprovisionIdentity
+// (wallet.onboarding.v1), published on wallet.identity.events with the onboarding as aggregate.
+
+// IdentityProvisioned says the login of the customer exists, with the role customer.
+message IdentityProvisioned {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // The id of the user in the identity provider, the sub of its tokens.
+  string user_id = 2;
+}
+
+// IdentityProvisionFailed says the login could not be created, e.g. the e-mail is taken.
+message IdentityProvisionFailed {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // Why.
+  string reason = 2;
+}
+
+// IdentityDeprovisioned says the login of an onboarding that failed was disabled, or never existed.
+message IdentityDeprovisioned {
+  // Identifier of the onboarding.
+  string onboarding_id = 1;
+  // The user that was disabled, empty if there was none.
+  string user_id = 2;
+}

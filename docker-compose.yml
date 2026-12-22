@@ -1,0 +1,538 @@
+# The images of the services are <IMAGE_REGISTRY>/<service>:<IMAGE_TAG>. By default they are
+# x-wallet/<service>:latest, built from this repository, in CI too. Set the variables to run other
+# images.
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  # The services only write to the network: no file system, no capabilities, no privilege gain
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  depends_on:
+    postgres:
+      condition: service_healthy
+    postgres-setup:
+      condition: service_completed_successfully
+    kafka:
+      condition: service_healthy
+  # No wget in the distroless image: the healthcheck is the service binary, called with an argument
+  healthcheck:
+    test: ["CMD", "/service", "healthcheck"]
+    interval: 10s
+    timeout: 3s
+    retries: 5
+    start_period: 5s
+  # The logs go to Fluentd, which saves them in MongoDB (docs/logging.md). docker compose logs still
+  # works: Docker keeps a copy. The address is the published port of Fluentd, because the Docker
+  # daemon connects to it, not the container. It connects in the background, so a service does not
+  # need Fluentd to start or to run, and there is no depends_on. While Fluentd is down Docker holds
+  # up to 65536 lines of each service in memory; once full it drops new ones, from its copy too
+  logging:
+    driver: fluentd
+    options:
+      fluentd-address: 127.0.0.1:24224
+      fluentd-async: "true"
+      fluentd-buffer-limit: "65536"
+      fluentd-sub-second-precision: "true"
+
+# Every service is the runtime stage of the one Dockerfile; each adds its SERVICE argument and
+# BUILD=all. With BUILD=all the eight images take their binaries from one shared stage that
+# compiles every service in a single pass, so docker compose build compiles the dependencies the
+# services share once (Dockerfile, build-all). The args are repeated per service because a YAML
+# merge replaces a nested mapping instead of merging it.
+# The test stage is not built here: docker build --target test --build-arg SERVICE=<service> .
+x-build: &build
+  context: .
+  dockerfile: Dockerfile
+  target: runtime
+
+# Authentication of the APIs: the tokens of the realm wallet, checked against its keys.
+# Customers act on their own account only; the role admin on any (docs/identity.md)
+x-auth: &auth
+  AUTH_ISSUER: http://localhost:8180/realms/wallet
+  AUTH_JWKS_URL: http://keycloak:8080/realms/wallet/protocol/openid-connect/certs
+
+services:
+  transfer-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: transfer-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/transfer-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-transfer-service
+    ports:
+      - "127.0.0.1:8081:8080"
+    environment:
+      <<: *auth
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://transfer:transfer@postgres:5432/transfer?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Transfers not final after this long are sent to review (docs/transfers.md); 0 turns it off
+      TRANSFER_SLA: ${TRANSFER_SLA:-2m}
+      TRANSFER_WATCHDOG_INTERVAL: ${TRANSFER_WATCHDOG_INTERVAL:-30s}
+
+  fraud-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: fraud-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/fraud-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-fraud-service
+    ports:
+      - "127.0.0.1:8082:8080"
+    environment:
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://fraud:fraud@postgres:5432/fraud?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Fraud rules (docs/fraud.md). Amounts in minor units: 1000000 is R$ 10.000,00.
+      # Each one can be overridden from the shell, e.g. FRAUD_VELOCITY_MAX_TRANSFERS=2 docker compose up -d
+      FRAUD_MAX_TRANSFER_AMOUNT: ${FRAUD_MAX_TRANSFER_AMOUNT:-1000000}
+      FRAUD_DAILY_LIMIT: ${FRAUD_DAILY_LIMIT:-3000000}
+      FRAUD_VELOCITY_MAX_TRANSFERS: ${FRAUD_VELOCITY_MAX_TRANSFERS:-5}
+      FRAUD_VELOCITY_WINDOW: ${FRAUD_VELOCITY_WINDOW:-10m}
+      # Faults injected into the fraud check for the chaos tests (docs/fraud.md). Off by default
+      FRAUD_FAULT_LATENCY: ${FRAUD_FAULT_LATENCY:-0}
+      FRAUD_FAULT_ERROR_RATE: ${FRAUD_FAULT_ERROR_RATE:-0}
+
+  ledger-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: ledger-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/ledger-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-ledger-service
+    ports:
+      - "127.0.0.1:8083:8080"
+    environment:
+      <<: *auth
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://ledger:ledger@postgres:5432/ledger?sslmode=disable
+      # Also used by the saga consumers (docs/ledger.md): the service reads wallet.transfer.events,
+      # wallet.fraud.events and its own wallet.ledger.events, and publishes through the outbox relay
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Reconciliation of the books (docs/ledger.md): how often they are checked (0 turns it off)
+      # and how long a debited transfer may wait for its credit or reversal before it is reported
+      RECONCILIATION_INTERVAL: ${RECONCILIATION_INTERVAL:-1m}
+      RECONCILIATION_STUCK_AFTER: ${RECONCILIATION_STUCK_AFTER:-5m}
+
+  onboarding-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: onboarding-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/onboarding-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-onboarding-service
+    ports:
+      - "127.0.0.1:8084:8080"
+    environment:
+      <<: *auth
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://onboarding:onboarding@postgres:5432/onboarding?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # The deadlines of the steps (docs/onboarding.md)
+      ONBOARDING_STEP_TIMEOUT: ${ONBOARDING_STEP_TIMEOUT:-30s}
+      ONBOARDING_MAX_ATTEMPTS: ${ONBOARDING_MAX_ATTEMPTS:-3}
+      ONBOARDING_DEADLINE_INTERVAL: ${ONBOARDING_DEADLINE_INTERVAL:-5s}
+      # The same onboarding as a Temporal workflow, with POST /onboardings?engine=temporal
+      TEMPORAL_ADDRESS: temporal:7233
+    # The anchor's depends_on is replaced, not merged: Temporal is added to the usual ones
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-setup:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+
+  kyc-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: kyc-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/kyc-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-kyc-service
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://kyc:kyc@postgres:5432/kyc?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # The mock document check and its faults for chaos tests (docs/onboarding.md)
+      KYC_CHECK_LATENCY: ${KYC_CHECK_LATENCY:-200ms}
+      KYC_FAULT_ERROR_RATE: ${KYC_FAULT_ERROR_RATE:-0}
+      KYC_FAULT_TIMEOUT_RATE: ${KYC_FAULT_TIMEOUT_RATE:-0}
+
+  identity-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: identity-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/identity-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-identity-service
+    ports:
+      - "127.0.0.1:8086:8080"
+    environment:
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://identity:identity@postgres:5432/identity?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # The confidential client whose service account manages the users (deploy/keycloak)
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_REALM: wallet
+      KEYCLOAK_CLIENT_ID: identity-service
+      KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_IDENTITY_SECRET:-identity-service-secret}
+    # The anchor's depends_on is replaced, not merged: Keycloak is added to the usual ones
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-setup:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  wallet-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: wallet-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/wallet-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-wallet-service
+    ports:
+      - "127.0.0.1:8087:8080"
+    environment:
+      <<: *auth
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://wallet:wallet@postgres:5432/wallet?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Wallets refused on purpose, to show the compensation of the onboarding (docs/onboarding.md)
+      WALLET_FORCE_FAILURE: ${WALLET_FORCE_FAILURE:-false}
+      WALLET_FAILURE_MARKER: ${WALLET_FAILURE_MARKER:-wallet-failure}
+
+  notification-service:
+    <<: *service-defaults
+    build:
+      <<: *build
+      args:
+        SERVICE: notification-service
+        BUILD: all
+    image: ${IMAGE_REGISTRY:-x-wallet}/notification-service:${IMAGE_TAG:-latest}
+    container_name: x-wallet-notification-service
+    ports:
+      - "127.0.0.1:8088:8080"
+    environment:
+      GIN_MODE: release
+      SERVER_PORT: "8080"
+      DATABASE_URL: postgres://notification:notification@postgres:5432/notification?sslmode=disable
+      KAFKA_BROKERS: kafka:9092
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      # Mailpit keeps every e-mail for the demo: http://localhost:8025 (docs/notifications.md).
+      # Production sends through Amazon SES instead (MAIL_TRANSPORT=ses); locally it stays on SMTP
+      MAIL_TRANSPORT: smtp
+      SMTP_ADDR: mailpit:1025
+    # The anchor's depends_on is replaced, not merged: Mailpit is added to the usual ones
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-setup:
+        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+
+  # One PostgreSQL instance, one database + login role per service (see deploy/postgres/databases.sql)
+  postgres:
+    image: postgres:17-alpine
+    # Room for the pools of the eight services (16 connections each), Keycloak and the tools
+    command: ["postgres", "-c", "max_connections=200"]
+    container_name: x-wallet-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./deploy/postgres/databases.sql:/databases.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # Runs on every Compose up, including when PostgreSQL itself stays running. The SQL is
+  # idempotent, so it also adds databases for services introduced after a volume was created.
+  postgres-setup:
+    image: postgres:17-alpine
+    user: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: postgres
+      PGCONNECT_TIMEOUT: "5"
+    volumes:
+      - ./deploy/postgres/databases.sql:/databases.sql:ro
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        attempts=0;
+        until pg_isready -h postgres -U postgres -q; do
+        attempts=$$((attempts + 1));
+        if [ "$$attempts" -ge 80 ]; then echo "PostgreSQL did not become ready for database setup" >&2; exit 1; fi;
+        sleep 1;
+        done;
+        exec psql -h postgres -U postgres -v ON_ERROR_STOP=1 -q -f /databases.sql
+
+  # Identity provider. The realm "wallet" is imported from deploy/keycloak at the first
+  # start, and kept in the keycloak database after that. Admin console: http://localhost:8180
+  # (admin / admin). Tokens name http://localhost:8180/realms/wallet as their issuer, whether they
+  # are asked for from the host or from a container (docs/identity.md).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: x-wallet-keycloak
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      # Keycloak keeps a pool of connections that do not survive PostgreSQL being recreated:
+      # Compose restarts it whenever PostgreSQL is restarted
+      postgres:
+        condition: service_healthy
+        restart: true
+      postgres-setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8180:8080"
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      # Its default could take half of the connections of the server
+      KC_DB_POOL_MAX_SIZE: "20"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      # Room for the rest of the stack in a Docker Desktop VM of 4 GB
+      JAVA_OPTS_KC_HEAP: -Xms128m -Xmx512m
+    volumes:
+      - ./deploy/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # No curl in the image: bash asks the management port for the readiness probe
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # The entrance of the stack: routes /transfers, /accounts, /onboardings and the admin
+  # routes, and checks the tokens of the realm at the edge. Admin: http://localhost:9901
+  gateway:
+    image: envoyproxy/envoy:distroless-v1.40.1
+    container_name: x-wallet-gateway
+    restart: unless-stopped
+    command: ["-c", "/etc/envoy/envoy.yaml", "--log-level", "warn"]
+    volumes:
+      - ./deploy/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    ports:
+      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:9901:9901"
+    # Started once its upstreams answer their health checks, so the first requests do not get a 503
+    depends_on:
+      transfer-service:
+        condition: service_healthy
+      ledger-service:
+        condition: service_healthy
+      onboarding-service:
+        condition: service_healthy
+      wallet-service:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  # Temporal: the dev server of the Temporal CLI, one process with its UI and a SQLite
+  # file on a volume. The onboarding-service runs the Temporal version of the onboarding on it
+  # (POST /onboardings?engine=temporal, docs/temporal.md). UI: http://localhost:8233
+  temporal:
+    image: temporalio/temporal:1.10.1
+    container_name: x-wallet-temporal
+    restart: unless-stopped
+    command: ["server", "start-dev", "--ip", "0.0.0.0", "--db-filename", "/data/temporal.db", "--ui-port", "8233", "--log-level", "warn"]
+    user: "0:0"
+    ports:
+      - "127.0.0.1:7233:7233"
+      - "127.0.0.1:8233:8233"
+    volumes:
+      - temporal-data:/data
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "localhost:7233"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # Catches the e-mails of the notification-service instead of delivering them.
+  # Inbox: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    container_name: x-wallet-mailpit
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # Single-node Kafka in KRaft mode (no ZooKeeper).
+  # Containers reach it on kafka:9092, the host on localhost:9094.
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: x-wallet-kafka
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:9094:9094"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      # Topics are part of the contract between services, so they must be created explicitly
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # The data lives in the kafka-data volume. Without this the image writes to /tmp/kafka-logs in the
+      # container, and every topic and message is lost each time Compose recreates the container
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # A single broker for local use: half a gigabyte of heap leaves room for the rest of the stack
+      # in a Docker Desktop VM of 4 GB, the Datadog Agent included
+      KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xmx512m -Xms256m}
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+
+  # Web console to browse topics, messages and consumer groups: http://localhost:8090
+  kafka-ui:
+    image: ghcr.io/kafbat/kafka-ui:v1.5.1
+    container_name: x-wallet-kafka-ui
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8090:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: x-wallet
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # Receives the logs of the eight services from Docker and writes them to MongoDB
+  fluentd:
+    build:
+      context: ./deploy/fluentd
+    image: x-wallet/fluentd:latest
+    container_name: x-wallet-fluentd
+    restart: unless-stopped
+    # Started, not healthy: while MongoDB is down the logs wait in the buffer
+    depends_on:
+      - mongodb
+    ports:
+      - "127.0.0.1:24224:24224"
+    volumes:
+      - ./deploy/fluentd/fluent.conf:/fluentd/etc/fluent.conf:ro
+      - ./deploy/fluentd/plugins:/fluentd/plugins:ro
+      - fluentd-buffer:/fluentd/log
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/24224'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # The logs of the services, in the database logs, for 7 days (docs/logging.md).
+  # From the host: mongodb://logs:logs@localhost:27017/logs
+  mongodb:
+    image: mongo:8.0.40@sha256:409c6c0c62512e19f2b24460e17d5114ed147d555ef4b782d72c902cb816c81c
+    container_name: x-wallet-mongodb
+    restart: unless-stopped
+    # The smallest cache MongoDB accepts: its default takes up to half of the memory of the VM
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--quiet"]
+    ports:
+      - "127.0.0.1:27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: mongo
+      MONGO_INITDB_ROOT_PASSWORD: mongo
+    volumes:
+      - mongodb-data:/data/db
+      - ./deploy/mongodb/init.js:/docker-entrypoint-initdb.d/init.js:ro
+    healthcheck:
+      # A connection only: starting mongosh every few seconds would cost more than MongoDB itself.
+      # On the name of the container, where nothing listens until init.js has run
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/$$HOSTNAME/27017'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  temporal-data:
+  postgres-data:
+  kafka-data:
+  fluentd-buffer:
+  mongodb-data:
