@@ -412,7 +412,7 @@ services:
   # Catches the e-mails of the notification-service instead of delivering them.
   # Inbox: http://localhost:8025
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.1
     container_name: x-wallet-mailpit
     restart: unless-stopped
     ports:
