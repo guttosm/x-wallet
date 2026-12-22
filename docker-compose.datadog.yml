@@ -21,7 +21,7 @@ x-dd-tags: &dd-tags
 
 services:
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.85.5
+    image: gcr.io/datadoghq/agent:7.87.0
     container_name: x-wallet-datadog-agent
     restart: unless-stopped
     # The Agent reads the processes from the /proc of the host (mounted below); in its own PID
