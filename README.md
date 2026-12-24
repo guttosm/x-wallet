@@ -11,8 +11,6 @@ It has eight services, each with its own PostgreSQL database, that talk through 
 
 This is a portfolio project. The document check is a mock and no real money moves.
 
-![Animated diagram: alice sends R$ 15,00 to a blocked account. The ledger debits her, the credit is refused, and a new entry gives the money back.](docs/images/transfer-reversed.gif)
-
 *Animated diagram of a transfer to a blocked account. You can run the same case in [Try it](#try-it).*
 
 ![Animated walkthrough: a terminal runs real commands while the diagram above it follows them. curl sends the transfer, MongoDB lists each message published and consumed, Kafka shows the failed message and the consumer groups without lag, psql shows the rows of each service, and the logs say why the ledger refused the credit.](docs/images/troubleshooting.gif)
