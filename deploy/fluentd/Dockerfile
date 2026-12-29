@@ -3,7 +3,7 @@
 # change to them needs a restart of the container, not a build.
 #
 # The base image is pinned by digest and updated by Dependabot, as in the Dockerfile of the services.
-FROM fluent/fluentd:v1.20.1-1.3@sha256:5d2b498bf7aac92cf43737887742c1ff8bf3e92562004237f42eaac66b10d21b
+FROM fluent/fluentd:v1.20.1-1.4@sha256:9b5317e0a14d21807a187a5385ed992ae51f5376f45a6d28e7f088a9b8c947be
 
 USER root
 
